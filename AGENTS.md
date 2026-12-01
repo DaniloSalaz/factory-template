@@ -19,6 +19,7 @@ Plantilla base para SaaS: monolito modular en Go + frontend React. Desarrollador
 | `migrate` | Aplica las migraciones de core (`api/core/migrations/`) y después las de app (`api/app/migrations/`) como `app_owner` con `api migrate` (el mismo subcomando que usa el despliegue) |
 | `migration:new <nombre>` | Crea una migración de app en `api/app/migrations/` |
 | `migration:new:core <nombre>` | Crea una migración de core en `api/core/migrations/` (solo en factory-template) |
+| `ui:add <componente>…` | Añade componentes de shadcn a la zona de la app (`web/src/app/ui`) sin tocar `web/src/core/ui` (`web/README.md`, «Componentes de shadcn») |
 | `generate` | sqlc + unión del contrato (`specmerge`) + oapi-codegen por cada `codegen.yaml` + orval (+ la seguridad por ruta del front) |
 | `generate:check` | Regenera y falla si el código generado o `api-spec/openapi.gen.yaml` no coinciden con lo commiteado |
 | `dev` | Arranca la API en `:8080` |
@@ -37,7 +38,7 @@ Las variables de entorno de desarrollo vienen de `[env]` en `mise.toml`; `.env` 
 Cada zona tiene tres partes: **`core/`** de la plantilla (una app no la edita; llega por sincronización), **`app/`** de cada app y **`gen/`** generado (nunca a mano).
 - Back: `api/core/` (`kit/` transversal, módulos `identity` y `health`, `migrations/`) · `api/app/` (`app.go`, `modules/<m>/`, `migrations/` con su foto de permisos, `tests/`) · `api/gen/`. `api/*.go` (composition root) y `api/tests/`, `api/tools/` son de core.
 - Contrato: `api-spec/core.yaml` [P] · `api-spec/app.yaml` [A] · `api-spec/openapi.gen.yaml` [G].
-- Front: `web/src/core/` · `web/src/app/` (`registry.ts`, `features/<f>/`, `routes/`, `shared/`, `texts.ts`, `theme.css`, `brand/`) · `web/src/gen/`. Recorridos: `web/e2e/` [P] y `web/e2e/app/` [A].
+- Front: `web/src/core/` (con `ui/`, el kit de shadcn) · `web/src/app/` (`registry.ts`, `features/<f>/`, `routes/`, `shared/`, `ui/`, `texts.ts`, `theme.css`, `brand/`) · `web/src/gen/`. Recorridos: `web/e2e/` [P] y `web/e2e/app/` [A].
 - Docs: `docs/core/` (ADR, diseños, runbooks) · `docs/app/` (problema, especificación, diseño de módulos, ADR de la app).
 - Enganches únicos: `api/app/app.go` (`app.Roles`, `app.Modules` y la interfaz opcional `app.TenantCreatedHook`) y `web/src/app/registry.ts`. Reglas que solo afectan al interior de una carpeta de core, en su `AGENTS.md` (`api/core/identity/`, `api/core/kit/`, `api/core/kit/db/`).
 
@@ -69,6 +70,7 @@ Cada zona tiene tres partes: **`core/`** de la plantilla (una app no la edita; l
 
 ## Reglas del front (`web/`, detalle en `web/README.md`)
 - `web/src/core` no importa `web/src/app`, salvo su registro en `core/app-registry.ts` (`[core-imports-app]`). Una app añade navegación en `app/registry.ts` y su marca en `app/theme.css` y `app/brand/`; no edita `core`.
+- Componentes de shadcn: los de `core/ui` se usan tal cual; uno que falte se añade a `app/ui` con `mise run ui:add <componente>`, nunca con `npx shadcn add` (escribe en `core/ui`, por `components.json`). Avisos con `toast()` de `sonner`: el único `<Toaster />` lo monta core.
 - Una funcionalidad no importa nada de otra (`[feature-boundaries]`): lo compartido va en `app/shared/`. Los tests del front van en `__tests__/` (los de core, en `core/__tests__/` con las mismas subcarpetas; los de una funcionalidad, en la suya) e importan con el alias `@/`.
 - Sin `fetch` a mano: se usa el cliente generado (`web/src/gen/api.ts`) y sus tipos. Sin librerías de formularios ni de validación.
 - Los errores de la API se tratan en un solo sitio (`core/errors/handle.ts`): `401`, `403 auth.mfa_required`, `auth.mfa_enrollment_required`, `auth.tenant_forbidden` y `429` nunca los decide un componente. Las pantallas muestran el resto por su `code` con `ErrorText`.
@@ -96,5 +98,6 @@ La funcionalidad va en `web/src/app/features/<f>/` (`pages/`, `components/`, `ho
 ## Proceso
 - Antes de empezar, comprueba la rama (`git status -sb`): nunca se trabaja en `main`. Si estás en `main`, o en la rama de un PR ya fusionado, actualiza `main` y crea una rama nueva (`git switch -c <tipo>/<tema>`) antes de tocar nada. El hook de pre-commit (`mise run hooks:install`) rechaza los commits en `main`.
 - Nunca te saltes un hook ni una comprobación: ni con `--no-verify` ni creando commits por debajo (`git commit-tree`, `update-ref`…) ni desactivándolos. Si uno impide algo legítimo, para y pregunta.
+- Un PR por rama desde `main`; no se apilan (uno con base en la rama de otro). Si hace falta, se fusionan de abajo arriba con `gh pr merge --squash --delete-branch` (`docs/core/runbooks/template-sync.md`, «PR apilados»).
 - Para terminar, `mise run ci` en verde (necesita Docker): es lo mismo que exige el CI para fusionar en `main`.
 - Si una regla de lint o de arquitectura se interpone, se corrige el código, no la regla. Sus mensajes dicen qué regla es (`[domain-pure]`, `[module-boundaries]`…) y cómo arreglarlo. Una exclusión (`//nolint:<linter>`) solo con un comentario que explique por qué: `//nolint:wrapcheck // motivo`.

@@ -17,7 +17,7 @@ npm run generate   # orval + la seguridad por ruta, desde api-spec/openapi.gen.y
 
 |                | `src/core/`                                                                                                                       | `src/app/`                                                                                                                                                                                             |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Qué es         | Código de la plantilla: shell y layout, login, tenant, MFA, cuenta, manejo de errores, fetcher, componentes de shadcn (`core/ui`) | Lo propio de cada app                                                                                                                                                                                  |
+| Qué es         | Código de la plantilla: shell y layout, login, tenant, MFA, cuenta, manejo de errores, fetcher, componentes de shadcn (`core/ui`) | Lo propio de cada app, incluidos sus componentes de shadcn (`app/ui`)                                                                                                                                  |
 | Quién lo edita | La plantilla. Las apps **no** lo tocan                                                                                            | Cada app                                                                                                                                                                                               |
 | Hoy            | Lo del paso 8a y, del 8b, miembros, invitaciones, `/invite` y el renombrado del tenant                                            | Una funcionalidad de ejemplo (`features/example/`, con su ruta `routes/example.tsx`), su entrada en la navegación (`registry.ts`), sus textos (`texts.ts`), el tema (`theme.css`) y el logo (`brand/`) |
 
@@ -51,8 +51,43 @@ npm run generate   # orval + la seguridad por ruta, desde api-spec/openapi.gen.y
   Tailwind.
 - **Composición**: `src/router.ts` y `src/main.tsx` (fuera de las dos carpetas) unen la
   core, el árbol de rutas y los estilos, como `main.go` en el backend.
-- Un componente nuevo de shadcn (`npx shadcn@4.23.0 add <x>`) va a `src/core/ui`
-  (`components.json`).
+
+## Componentes de shadcn
+
+Variante `base-nova` (sobre `@base-ui/react`), iconos de `lucide-react`, `cn` del paquete
+`cn`. Hay dos zonas:
+
+- **`src/core/ui`** [P], el kit que cualquier app necesita: `alert`, `alert-dialog`, `badge`,
+  `button`, `calendar`, `card`, `checkbox`, `date-picker`, `dialog`, `dropdown-menu`,
+  `input`, `label`, `popover`, `radio-group`, `select`, `separator`, `sheet`, `skeleton`,
+  `sonner` (toasts), `switch`, `table`, `tabs`, `textarea` y `tooltip`. Se añaden en
+  factory-template con `npx shadcn@4.23.0 add <x>` desde `web/` (`components.json` apunta
+  aquí) y llegan a las apps con `template:sync`. Diferencias con el registro, comentadas en
+  cada fichero: `calendar` define sus subcomponentes a nivel de módulo (Biome),
+  `date-picker` es el ejemplo de shadcn (Popover + Calendar) en español, sin `date-fns`, y
+  `sonner` no usa `next-themes` (no hay modo oscuro: el tema llega por props). El único
+  `<Toaster />` lo monta la ruta raíz (`core/routes/root.tsx`): una pantalla muestra un
+  aviso con `toast()` de `sonner` y nunca monta otro. Los textos, en `core/texts.ts` (`ui`).
+- **`src/app/ui`** [A], lo que una app necesita además:
+
+  ```sh
+  mise run ui:add <componente>…     # desde la raíz; p. ej. mise run ui:add pagination
+  ```
+
+  No con `npx shadcn add` a secas, que escribiría en `src/core/ui`. El CLI solo lee
+  `./components.json` (sin flag ni variable para otro); `--cwd src/app` con un
+  `components.json` propio no sirve porque el CLI exige un `package.json` en ese directorio
+  y, sin él, arranca `init`. Así que `ui:add` (`scripts/shadcn-app.ts`) ejecuta
+  `shadcn add --path src/app/ui`, que escribe ahí el componente **y** sus dependencias del
+  registro con los alias de core, y después borra las copias de lo que core ya tiene (un
+  solo `Button`, el de core), cambia a `@/app/ui/<x>` los imports de lo que solo está en la
+  app, no sobrescribe lo que ya había en `src/app/ui` y falla si el CLI tocó `src/core`
+  (algunos componentes añaden variables CSS a `styles.css`: van a `src/app/theme.css`).
+  Formatea con Biome; lo que siga marcando (a11y del código del registro) se corrige en el
+  componente antes del commit. `--dry-run` del CLI no sirve para previsualizarlo: ignora
+  `--path` y enseña rutas de `src/core/ui`. Si un componente de la app sirve a cualquier
+  app, se sube a `src/core/ui` en factory-template (`FACTORY_NOTES.md`, «Candidatos a
+  subir al core») y se borra de la app al sincronizar.
 
 ## Reglas del front
 

@@ -9,6 +9,32 @@ versiones nuevas ([runbook](docs/core/runbooks/template-sync.md#antes-de-sincron
 
 ## Sin publicar
 
+## 0.3.0 - 2026-12-01
+
+Lo que pidió la primera app para sus pantallas: componentes de shadcn sin editar core.
+
+### Añadido
+- Kit de shadcn en `web/src/core/ui` (variante `base-nova`, sobre `@base-ui/react`):
+  `alert-dialog`, `calendar`, `checkbox`, `date-picker`, `dialog`, `dropdown-menu`,
+  `popover`, `radio-group`, `select`, `sheet`, `skeleton`, `sonner`, `switch`, `table`, `tabs`,
+  `textarea` y `tooltip` (`badge` ya estaba). `date-picker` (Popover + Calendar, en español) es
+  propio: el registro solo lo tiene como ejemplo. Dependencias nuevas: `lucide-react`,
+  `react-day-picker` y `sonner`.
+- Avisos: la ruta raíz monta el único `<Toaster />`; una pantalla llama a `toast()` de `sonner`.
+- `web/src/app/ui` [A] y `mise run ui:add <componente>…`: añade componentes de shadcn a la zona
+  de la app sin tocar `web/src/core/ui` (`web/scripts/shadcn-app.ts`; detalle y por qué no
+  basta con el CLI en `web/README.md`, «Componentes de shadcn»).
+- Runbook de sincronización, «PR apilados»: no apilarlos o fusionarlos de abajo arriba con
+  `gh pr merge --squash --delete-branch` (y la regla en AGENTS.md, «Proceso»).
+
+### Cómo migrar
+- Nada que cambiar en `app/`: sincroniza (`mise run template:sync`) y `mise run ci`.
+  `package.json` y `package-lock.json` ([C]) traen las dependencias nuevas; si chocan con las
+  de la app, quédate con las dos y ejecuta `npm install` en `web/` antes del commit del merge.
+- Si la app montaba su propio `<Toaster />` de sonner, quítalo: ya lo monta core.
+- Si copiaste a `web/src/app/` algún componente que ahora está en `web/src/core/ui`, importa
+  el de core y borra la copia.
+
 ## 0.2.0 - 2026-12-01
 
 Fricciones que encontró la primera app al crear su primer módulo.

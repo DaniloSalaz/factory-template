@@ -144,6 +144,26 @@ de la plantilla:
 git restore --source=(cat .template-version) -- <fichero>
 ```
 
+## PR apilados
+
+Un PR cuya base es la rama de otro PR (no `main`) es frágil con *squash merge*: al fusionar
+el de abajo, el de arriba sigue apuntando a una rama que ya no va a `main`, y si se fusiona
+así, su cambio se queda en esa rama y nunca llega a `main`. Vale para un sync, para un cambio
+del core en factory-template y para cualquier PR de una app.
+
+- **Mejor, no apilarlos**: espera a que se fusione el primero y crea la rama siguiente desde
+  `main` actualizado.
+- **Si hace falta apilarlos**, fusiona de abajo arriba y borra cada rama al fusionarla:
+
+  ```fish
+  gh pr merge <pr-de-abajo> --squash --delete-branch
+  ```
+
+  Al borrarse la rama base, GitHub cambia la base del PR siguiente a `main`. Antes de
+  fusionarlo, comprueba que su base ya es `main` (`gh pr view <pr> --json baseRefName`) y
+  rebasa solo sus commits sobre `main` (el squash del de abajo ya está ahí):
+  `git rebase --onto origin/main <rama-de-abajo> <rama>` y `git push --force-with-lease`.
+
 ## Lo que no cubre todavía
 
 - Nadie avisa de que una app lleva mucho sin sincronizar: hay que mirar
