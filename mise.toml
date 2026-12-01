@@ -124,6 +124,13 @@ dir = "api"
 usage = 'arg "<name>" help="Migration name, e.g. create_appointments"'
 run = "goose -s -dir app/migrations create {{usage.name}} sql"
 
+[tasks."ui:add"]
+description = "Add shadcn components to the app's zone, web/src/app/ui (core's are in web/src/core/ui): mise run ui:add <component>…"
+depends = ["web:install"]
+dir = "web"
+usage = 'arg "<component>" var=#true help="shadcn registry items, e.g. pagination input-group"'
+run = "node scripts/shadcn-app.ts {{usage.component | join(sep=' ')}}"
+
 [tasks."migration:new:core"]
 description = "Create a core migration in api/core/migrations (template only): mise run migration:new:core <name>"
 dir = "api"

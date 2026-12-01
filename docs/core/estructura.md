@@ -105,7 +105,7 @@ factory-template/
 │   ├── orval.config.ts  tsr.config.json  [P]
 │   ├── index.html  .gitignore            [P]
 │   ├── .env.development  .env.production   [P]
-│   ├── scripts/                          [P] gen-route-security.ts
+│   ├── scripts/                          [P] gen-route-security.ts, shadcn-app.ts (ui:add)
 │   ├── e2e/                              [P] recorridos de core
 │   │   ├── *.spec.ts  db.ts  fixtures.ts
 │   │   ├── global-setup.ts
@@ -117,7 +117,7 @@ factory-template/
 │       │   ├── routes.ts  routes/            login, tenants, MFA, miembros, invitaciones
 │       │   ├── api/  errors/  tenant/        fetcher, handle.ts, use-cursor-pages.ts
 │       │   ├── invite/  telemetry/
-│       │   ├── components/  ui/              ui/: shadcn
+│       │   ├── components/  ui/              ui/: el kit de shadcn (dialog, select, date-picker…)
 │       │   ├── texts.ts  paths.ts
 │       │   ├── app-types.ts  app-registry.ts   app-registry.ts: único import de app/
 │       │   ├── bootstrap.tsx  styles.css
@@ -127,6 +127,7 @@ factory-template/
 │       │   ├── theme.css  brand/
 │       │   ├── routes/                       URL → página (montadas en /t/$tenantId)
 │       │   ├── shared/                       lo compartido entre funcionalidades (aún no)
+│       │   ├── ui/                           componentes de shadcn de la app (`mise run ui:add`)
 │       │   └── features/
 │       │       └── example/                  mismo nombre que el módulo del back
 │       │           ├── pages/

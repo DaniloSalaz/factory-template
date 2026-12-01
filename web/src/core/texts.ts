@@ -10,6 +10,10 @@ export const texts = {
     unexpected: "Algo ha fallado. Inténtalo de nuevo.",
     requestId: (id: string) => `Referencia: ${id}`,
   },
+  ui: {
+    close: "Cerrar",
+    pickDate: "Elige una fecha",
+  },
   shell: {
     tenants: "Organizaciones",
     security: "Seguridad",
