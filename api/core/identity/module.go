@@ -109,6 +109,7 @@ type Module struct {
 	tenancy  *usecases.Tenancy
 	authz    *authz.Authorizer
 	store    usecases.Store
+	tenants  *postgres.TenantStore
 	catalog  *authz.Catalog
 	limiter  ratelimit.Limiter
 	logger   *slog.Logger
@@ -169,6 +170,7 @@ func New(deps Deps) (*Module, error) {
 		tenancy:  usecases.NewTenancy(store, deps.Catalog, deps.Now),
 		authz:    authorizer,
 		store:    store,
+		tenants:  tenantStore,
 		catalog:  deps.Catalog,
 		limiter:  deps.RateLimiter,
 		logger:   deps.Logger,
@@ -180,6 +182,19 @@ func New(deps Deps) (*Module, error) {
 // denials in the tenant's audit trail. Other modules receive it through their Deps.
 func (m *Module) Authorizer() *authz.Authorizer {
 	return m.authz
+}
+
+// TenantCreatedHook is what the core calls when a tenant is created: the app modules
+// that implement app.TenantCreatedHook, whose method set is the same. OnTenantCreated
+// runs on tx, the transaction that has just created the tenant, already inside it with
+// the tenant scope (RLS), so its rows can be written there; an error from it rolls the
+// whole creation back, tenant included.
+type TenantCreatedHook = postgres.TenantCreatedHook
+
+// SetTenantCreatedHooks sets the hooks POST /tenants runs, in order. main calls it once,
+// after wiring the app's modules (which need Authorizer) and before serving.
+func (m *Module) SetTenantCreatedHooks(hooks []TenantCreatedHook) {
+	m.tenants.SetTenantCreatedHooks(hooks)
 }
 
 // TenantMiddleware requires X-Tenant-ID and a membership that may act in it on every

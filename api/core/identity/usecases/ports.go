@@ -144,6 +144,10 @@ type TenantRepo interface {
 	// CreateTenant creates a tenant with the transaction's user as owner, unless they
 	// have already created maxTenants.
 	CreateTenant(ctx context.Context, name, slug string, maxTenants int, ip netip.Prefix) (tenantID string, err error)
+	// TenantCreated runs, in the transaction that has just created tenantID and inside
+	// that tenant (tenant scope), the app's hooks on a new tenant. An error from any of
+	// them rolls the creation back.
+	TenantCreated(ctx context.Context, tenantID string) error
 	// RenameTenant renames the transaction's tenant and returns its previous name.
 	RenameTenant(ctx context.Context, tenantID, name string) (previous string, t Tenant, err error)
 	RecordTenantAudit(ctx context.Context, tenantID string, e AuditEvent) error

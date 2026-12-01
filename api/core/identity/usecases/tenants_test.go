@@ -25,6 +25,8 @@ type memTenants struct {
 	names   map[string]string
 	calls   []string
 	audits  []usecases.AuditEvent
+	// hookFail is what TenantCreated (the app's hooks) returns.
+	hookFail error
 	// offerable is what the last ChangeMemberRole was told the new role may offer.
 	offerable []string
 	// The invitation side (invitations_test.go).
@@ -65,6 +67,11 @@ type memTenantRepo struct {
 func (r memTenantRepo) CreateTenant(_ context.Context, name, slug string, maxTenants int, _ netip.Prefix) (string, error) {
 	r.s.calls = append(r.s.calls, fmt.Sprintf("create %s %s %d", name, slug, maxTenants))
 	return tenantB, r.s.fail
+}
+
+func (r memTenantRepo) TenantCreated(_ context.Context, tenantID string) error {
+	r.s.calls = append(r.s.calls, "hooks "+tenantID)
+	return r.s.hookFail
 }
 
 func (r memTenantRepo) RenameTenant(_ context.Context, tenantID, name string) (string, usecases.Tenant, error) {
@@ -338,7 +345,7 @@ func TestTenants_Create(t *testing.T) {
 			t.Fatalf("Create(%q, %q) = %v, want %v", tc.name, tc.slug, err, tc.want)
 		}
 	}
-	if want := []string{"create Acme acme 5"}; !slices.Equal(store.calls, want) {
+	if want := []string{"create Acme acme 5", "hooks " + tenantB}; !slices.Equal(store.calls, want) {
 		t.Fatalf("calls = %v, want %v", store.calls, want)
 	}
 	// Four attempts so far, valid or not, count against the five an hour.
@@ -347,6 +354,19 @@ func TestTenants_Create(t *testing.T) {
 	}
 	if _, err := tenants.Create(t.Context(), u, "Acme", "acme-6"); apperr.KindOf(err) != apperr.KindRateLimited {
 		t.Fatalf("sixth attempt = %v, want rate limited", err)
+	}
+}
+
+// A failing hook fails the creation; the store rolls the transaction back.
+func TestTenants_CreateFailsWithItsHooks(t *testing.T) {
+	t.Parallel()
+
+	store := newMemTenants()
+	store.hookFail = errors.New("seed failed")
+	tenants := usecases.NewTenants(store, &fakeAuthorizer{}, 5, ratelimit.NewMemory(5, time.Hour, nil))
+
+	if _, err := tenants.Create(t.Context(), user(t, time.Time{}), "Acme", "acme"); !errors.Is(err, store.hookFail) {
+		t.Fatalf("Create = %v, want the hook's error", err)
 	}
 }
 

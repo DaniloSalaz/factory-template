@@ -1,8 +1,8 @@
 package db
 
 // The snapshot of app_runtime's privileges, outside the _test files so that
-// schema_test.go (package db_test) compares it with RuntimePrivilegesGolden on a
-// database with the core's and the app's migrations.
+// schema_test.go (package db_test) compares the two golden files with databases migrated
+// with the core's set alone and with both sets.
 
 import (
 	"bufio"
@@ -15,12 +15,27 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// RuntimePrivilegesGolden lists every privilege app_runtime holds, the core's and the
-// app's. Its path is relative to api/tests/db, where schema_test.go compares it with a
-// database migrated with both sets. Changing it is a security decision that the PR justifies
-// (AGENTS.md); there is deliberately no flag to rewrite it, so every change is a hand
-// edit visible in the diff.
-const RuntimePrivilegesGolden = "testdata/runtime_privileges.golden"
+// The snapshot is split by who owns the migrations, so that an app adds the grants of
+// its tables without editing a core path ([P], .template-paths):
+//
+//   - RuntimePrivilegesGolden: what app_runtime holds with the core's migrations alone.
+//     Only factory-template changes it.
+//   - AppRuntimePrivilegesGolden ([A]): what the app's migrations add on top, on their
+//     own tables or on the core's.
+//
+// The paths are relative to api/tests/db, where schema_test.go reads them. Changing
+// either is a security decision that the PR justifies (AGENTS.md); there is deliberately
+// no flag to rewrite them, so every change is a hand edit visible in the diff.
+const (
+	RuntimePrivilegesGolden    = "testdata/runtime_privileges.golden"
+	AppRuntimePrivilegesGolden = "../../app/migrations/runtime_privileges.golden"
+)
+
+// Repository-relative names of the golden files, for the messages.
+const (
+	runtimePrivilegesName    = "api/tests/db/testdata/runtime_privileges.golden"
+	appRuntimePrivilegesName = "api/app/migrations/runtime_privileges.golden"
+)
 
 // runtimePrivilegesQuery reads every privilege app_runtime can use, granted to it or to
 // PUBLIC, on the database, the schemas, the relations, their columns and the functions.
@@ -91,6 +106,41 @@ func loadRuntimePrivileges(ctx context.Context, q querier) ([]string, error) {
 // format of RuntimePrivilegesGolden.
 func RuntimePrivileges(ctx context.Context, q querier) ([]string, error) {
 	return loadRuntimePrivileges(ctx, q)
+}
+
+// SnapshotDiff compares the two golden files (their lines, from GoldenLines) with the
+// privileges of a database migrated with the core's set alone (core) and with both sets
+// (all). The core file must list exactly core, and the app file exactly what all adds to
+// it, so each missing or stale line is reported under the file it belongs in, and their
+// union equals all. An app migration that revokes a core privilege is reported apart:
+// the app file can only add. "" means everything matches.
+func SnapshotDiff(coreGolden, appGolden, core, all []string) string {
+	var appGranted, revoked []string
+	for _, line := range all {
+		if !slices.Contains(core, line) {
+			appGranted = append(appGranted, line)
+		}
+	}
+	for _, line := range core {
+		if !slices.Contains(all, line) {
+			revoked = append(revoked, line)
+		}
+	}
+
+	var b strings.Builder
+	if diff := PrivilegeDiff(coreGolden, core); diff != "" {
+		fmt.Fprintf(&b, "%s (granted by the core's migrations; changed only in factory-template):\n%s\n",
+			runtimePrivilegesName, diff)
+	}
+	if diff := PrivilegeDiff(appGolden, appGranted); diff != "" {
+		fmt.Fprintf(&b, "%s (granted by the app's migrations, on its tables or the core's):\n%s\n",
+			appRuntimePrivilegesName, diff)
+	}
+	if len(revoked) > 0 {
+		fmt.Fprintf(&b, "revoked by an app migration (an app never removes a core privilege):\n%s\n",
+			strings.Join(revoked, "\n"))
+	}
+	return b.String()
 }
 
 // GoldenLines returns the non-empty lines of the golden file, without # comments.

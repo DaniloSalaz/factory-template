@@ -150,6 +150,7 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("wire app modules: %w", err)
 	}
+	idm.SetTenantCreatedHooks(tenantCreatedHooks(appModules))
 
 	mux := http.NewServeMux()
 	health.New(health.Deps{DB: pool, Logger: logger, Version: version()}).Register(mux)
@@ -185,4 +186,16 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		return fmt.Errorf("run http server: %w", err)
 	}
 	return nil
+}
+
+// tenantCreatedHooks returns the app modules that implement app.TenantCreatedHook, in
+// their order.
+func tenantCreatedHooks(modules []app.Module) []identity.TenantCreatedHook {
+	var hooks []identity.TenantCreatedHook
+	for _, m := range modules {
+		if h, ok := m.(app.TenantCreatedHook); ok {
+			hooks = append(hooks, h)
+		}
+	}
+	return hooks
 }

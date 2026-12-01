@@ -170,6 +170,7 @@ Todas las respuestas llevan `Cache-Control: no-store`.
   - **Slug**: 3–40 minúsculas, dígitos y guiones, sin guion al principio ni al final, único e inmutable. Go rechaza también una lista de reservados (`api`, `www`, `admin`, `app`, `staging`, `auth`, `static`, `mail`…): `422 tenant.slug_invalid` o `422 tenant.slug_reserved`. Slug ocupado: `409 tenant.slug_taken` (revela que existe, y se acepta: un slug no da acceso a nada). El `CHECK` de la tabla repite el formato.
   - **Nombre**: 1–100 caracteres sin controles, recortado (`422 tenant.name_invalid`). Se cambia con `PATCH /tenant` (`tenant:update`), que registra `tenant.updated` con el nombre anterior y el nuevo.
   - **Límite por usuario**: `TENANT_MAX_PER_USER` (5 por defecto, entre 1 y 1000, validado al arrancar) cuenta los tenants que el usuario creó (`tenants.created_by`), también los que después dejó. Superado: `403 tenant.limit_reached` (`TN021`). La función lo comprueba con un *advisory lock* por usuario, así que dos creaciones simultáneas no lo superan.
+  - **Enganche de la app**: en esa misma transacción, los módulos de app que implementan `app.TenantCreatedHook` siembran sus filas iniciales. Antes, `db.EnterNewTenant` fija `app.tenant_id` y el alcance `tenant`, solo si el tenant lo creó esa transacción y ese usuario (`created_by` y `created_at = now()`); si no, borra las variables y falla. Un error de cualquier enganche revierte la creación entera.
   - **MFA del owner**: crear el tenant no la exige aunque el rol `owner` del catálogo la pida. El creador recibe `403 auth.mfa_enrollment_required` o `auth.mfa_required` en su primera petición con ese `X-Tenant-ID`, como cualquier owner (5.4.3).
   - `TENANT_SIGNUP_ENABLED`, que permitiría desactivar la creación, no existe todavía.
 
@@ -514,7 +515,7 @@ Decisión del paso 8a. El front (`web/`, detalle en `web/README.md`) no guarda e
 - Una tabla de acceso sin la política de escritura de `INSERT`, `UPDATE` o `DELETE` hace fallar el test.
 - Una tabla hija con una clave foránea simple hacia una tabla con `tenant_id` hace fallar el test.
 - Funciones: `search_path`, `EXECUTE` revocado a `PUBLIC`, propietario y sin parámetro `user_id`.
-- Foto de permisos: todos los de `app_runtime` (de tabla, de columna y de ejecución, también los heredados de `PUBLIC`) coinciden con `testdata/runtime_privileges.golden`. Cambiar ese fichero es una decisión de seguridad que se justifica en el PR.
+- Foto de permisos: todos los de `app_runtime` (de tabla, de columna y de ejecución, también los heredados de `PUBLIC`) coinciden con las fotos: `api/tests/db/testdata/runtime_privileges.golden` (migraciones de core) y `api/app/migrations/runtime_privileges.golden` (lo que añaden las de la app). Cambiar ese fichero es una decisión de seguridad que se justifica en el PR.
 
 **Aislamiento**
 - Para cada endpoint con tenant: un usuario de A recibe `403` con el tenant B y no ve ni modifica datos de B forzando IDs.

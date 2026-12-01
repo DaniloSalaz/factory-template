@@ -3,10 +3,13 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/google/uuid"
 
 	"chaskicode.dev/saas/core/kit/authctx"
 	"chaskicode.dev/saas/core/kit/authz"
@@ -18,6 +21,18 @@ import (
 // core's.
 type Module interface {
 	Register(mux *http.ServeMux)
+}
+
+// TenantCreatedHook is optional: a module that implements it is called whenever a
+// tenant is created (POST /tenants), to seed that tenant's first rows (default
+// categories, settings). tx is the transaction that created the tenant, already inside
+// it with the tenant scope, so writes go through RLS like any other; build the module's
+// queries with <m>db.New(tx). It runs before the commit: an error rolls back the
+// whole creation, tenant included. It must not open another transaction (the helpers
+// refuse to nest) nor call Authorizer.Require: the creator may still lack the MFA their
+// role requires. Modules run in the order of Modules.
+type TenantCreatedHook interface {
+	OnTenantCreated(ctx context.Context, tx db.Querier, tenantID uuid.UUID) error
 }
 
 // Deps is what the core hands to the app's modules, the same pieces its own modules

@@ -19,6 +19,7 @@ var (
 	ErrNoUser           = errors.New("db: WithUserTx needs an authctx.User in the context")
 	ErrIdentityMismatch = errors.New("db: the context's authctx.User and authctx.Principal are different users")
 	ErrNestedTx         = errors.New("db: transaction helpers cannot be nested; use the Querier you were given")
+	ErrNotNewTenant     = errors.New("db: EnterNewTenant needs a WithUserTx transaction that has just created the tenant")
 )
 
 // Querier is what a transaction function receives: the statements of the transaction
@@ -63,7 +64,7 @@ func (d *DB) WithTenantTx(ctx context.Context, fn TxFunc) error {
 	}
 	// The ::uuid casts let Postgres reject a malformed id too, and the three values are
 	// set in one round trip so no statement ever runs with only some of them.
-	return d.run(ctx, fn, `SELECT set_config('app.tenant_id', $1::uuid::text, true),
+	return d.run(ctx, txState{}, fn, `SELECT set_config('app.tenant_id', $1::uuid::text, true),
 		set_config('app.user_id', $2::uuid::text, true),
 		set_config('app.scope', $3, true)`,
 		p.TenantID(), p.UserID(), string(p.Scope()))
@@ -83,7 +84,7 @@ func (d *DB) WithUserTx(ctx context.Context, fn TxFunc) error {
 	if p, ok := authctx.PrincipalFrom(ctx); ok && p.UserID() != u.ID() {
 		return ErrIdentityMismatch
 	}
-	return d.run(ctx, fn, `SELECT set_config('app.user_id', $1::uuid::text, true)`, u.ID())
+	return d.run(ctx, txState{user: true}, fn, `SELECT set_config('app.user_id', $1::uuid::text, true)`, u.ID())
 }
 
 // WithAnonTx runs fn without any RLS variable: login, the callback and audit events
@@ -92,13 +93,49 @@ func (d *DB) WithAnonTx(ctx context.Context, fn TxFunc) error {
 	if inTx(ctx) {
 		return ErrNestedTx
 	}
-	return d.run(ctx, fn, "")
+	return d.run(ctx, txState{}, fn, "")
+}
+
+// EnterNewTenant moves the WithUserTx transaction of ctx and q into the tenant it has
+// just created, with the tenant scope: the statements that follow on q see that tenant's
+// rows, as in WithTenantTx, and its first rows are written in the same transaction as the
+// tenant itself (the app's TenantCreatedHook). It refuses, with ErrNotNewTenant, any
+// tenant not created in this very transaction by its user, so it never opens an existing
+// tenant: that takes the tenant middleware's membership check and WithTenantTx. On a
+// refusal the RLS variables are cleared, so tenant tables fail until the rollback. It
+// works once per transaction, and the returned context is the one to pass on.
+func EnterNewTenant(ctx context.Context, q Querier, tenantID string) (context.Context, error) {
+	state, _ := ctx.Value(txKey{}).(txState)
+	tq, ok := q.(querier)
+	if !state.user || !ok {
+		return ctx, ErrNotNewTenant
+	}
+	if _, err := tq.tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1::uuid::text, true),
+		set_config('app.scope', 'tenant', true)`, tenantID); err != nil {
+		return ctx, fmt.Errorf("enter new tenant: %w", err)
+	}
+	// now() is the transaction's start, the default of tenants.created_at: equal only for
+	// a tenant inserted by this transaction. created_by is set by create_tenant.
+	var created bool
+	err := tq.tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tenants WHERE id = $1
+		AND created_by = current_setting('app.user_id')::uuid AND created_at = now())`, tenantID).Scan(&created)
+	if err == nil && created {
+		return context.WithValue(ctx, txKey{}, txState{}), nil
+	}
+	_, clearErr := tq.tx.Exec(ctx, `SELECT set_config('app.tenant_id', '', true), set_config('app.scope', '', true)`)
+	if err != nil {
+		return ctx, errors.Join(fmt.Errorf("enter new tenant: %w", err), clearErr)
+	}
+	if clearErr != nil {
+		return ctx, errors.Join(ErrNotNewTenant, fmt.Errorf("clear rls variables: %w", clearErr))
+	}
+	return ctx, ErrNotNewTenant
 }
 
 // run commits when fn returns nil and rolls back otherwise. The deferred rollback also
 // covers a panic, which then keeps unwinding, and runtime.Goexit; after a commit it is
 // a no-op.
-func (d *DB) run(ctx context.Context, fn TxFunc, setVars string, args ...any) error {
+func (d *DB) run(ctx context.Context, state txState, fn TxFunc, setVars string, args ...any) error {
 	tx, err := d.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
@@ -116,7 +153,7 @@ func (d *DB) run(ctx context.Context, fn TxFunc, setVars string, args ...any) er
 		}
 	}
 	// Inside fn, nesting is refused again, also in an independent transaction.
-	fnCtx := context.WithValue(context.WithValue(ctx, txKey{}, struct{}{}), independentKey{}, false)
+	fnCtx := context.WithValue(context.WithValue(ctx, txKey{}, state), independentKey{}, false)
 	if err := fn(fnCtx, querier{tx: tx}); err != nil {
 		if rbErr := tx.Rollback(context.WithoutCancel(ctx)); rbErr != nil {
 			return errors.Join(err, fmt.Errorf("rollback transaction: %w", rbErr))
@@ -130,6 +167,12 @@ func (d *DB) run(ctx context.Context, fn TxFunc, setVars string, args ...any) er
 }
 
 type txKey struct{}
+
+// txState is the value of txKey inside a transaction helper.
+type txState struct {
+	// user is true in a WithUserTx transaction that EnterNewTenant has not moved yet.
+	user bool
+}
 
 type independentKey struct{}
 

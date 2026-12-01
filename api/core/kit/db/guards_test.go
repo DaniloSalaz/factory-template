@@ -78,3 +78,13 @@ func TestTxGuards(t *testing.T) {
 		})
 	}
 }
+
+// Outside a WithUserTx transaction EnterNewTenant refuses before running anything: the
+// nil Querier would panic if it were used.
+func TestEnterNewTenant_RefusesOutsideUserTx(t *testing.T) {
+	t.Parallel()
+
+	if _, err := db.EnterNewTenant(t.Context(), nil, guardTnt); !errors.Is(err, db.ErrNotNewTenant) {
+		t.Fatalf("EnterNewTenant = %v, want ErrNotNewTenant", err)
+	}
+}

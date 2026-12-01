@@ -1,0 +1,13 @@
+# Privileges the app's migrations give app_runtime, on top of the core's (those are in
+# api/tests/db/testdata/runtime_privileges.golden, which an app never edits). TestSchema
+# (api/tests/db/schema_test.go) fails until this file lists exactly what they add.
+#
+# One privilege per line, as the test prints them; # starts a comment. UPDATE always by
+# column, never on the whole table. For example:
+#
+#   app_runtime table public.appointments INSERT
+#   app_runtime table public.appointments SELECT
+#   app_runtime column public.appointments.status UPDATE
+#
+# Changing this file is a security decision: the PR says which privilege changes and why
+# the design needs it (AGENTS.md).

@@ -80,6 +80,13 @@ func TestLintRules(t *testing.T) {
 			allowed: []string{"core/foo/adapters/postgres/store.go", "app/modules/bar/adapters/http/handler.go"},
 		},
 		{
+			// Not an architecture rule: misspell reads only comments, so the app's data in
+			// Spanish passes while an English typo in a comment does not.
+			fixture: "misspell-comments-only",
+			want:    []string{"seed/comment.go", "`recieved` is a misspelling of `received`"},
+			allowed: []string{"seed/data.go"},
+		},
+		{
 			fixture: "nolint-explained",
 			want: []string{
 				"unexplained.go", "`//nolint:wrapcheck` should provide explanation",

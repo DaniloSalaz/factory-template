@@ -929,3 +929,108 @@ func TestTx_Independent(t *testing.T) {
 		}
 	})
 }
+
+// createTenant runs create_tenant as the transaction's user, as identity does.
+func createTenant(ctx context.Context, q db.Querier) (string, error) {
+	var id string
+	err := q.QueryRow(ctx, `SELECT tenant_id::text FROM create_tenant('Hooked', 't-' || replace(uuidv7()::text, '-', ''), 50)`).Scan(&id)
+	return id, err
+}
+
+func TestEnterNewTenant(t *testing.T) {
+	t.Parallel()
+
+	f := newFixtures(t)
+	u, other := f.user(), f.user()
+	ctx := userCtx(t, u)
+	d, _ := newDB(t, 0)
+
+	t.Run("the tenant just created, with the tenant scope", func(t *testing.T) {
+		var tnt string
+		err := d.WithUserTx(ctx, func(ctx context.Context, q db.Querier) error {
+			var err error
+			if tnt, err = createTenant(ctx, q); err != nil {
+				return err
+			}
+			ctx, err = db.EnterNewTenant(ctx, q, tnt)
+			if err != nil {
+				return err
+			}
+			// The owner is another user, which only the tenant scope allows (own_scope).
+			if _, err := q.Exec(ctx, `INSERT INTO notes (tenant_id, owner_user_id, body) VALUES ($1, $2, 'first')`,
+				tnt, other); err != nil {
+				return err
+			}
+			got, err := ids(ctx, q, `SELECT id::text FROM tenants`)
+			if err != nil {
+				return err
+			}
+			if !slices.Equal(got, []string{tnt}) {
+				t.Errorf("tenants seen: %v, want only [%s]", got, tnt)
+			}
+			if _, err := db.EnterNewTenant(ctx, q, tnt); !errors.Is(err, db.ErrNotNewTenant) {
+				t.Errorf("second EnterNewTenant = %v, want ErrNotNewTenant", err)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if err := f.super.QueryRow(ctx, `SELECT count(*) FROM notes WHERE tenant_id = $1`, tnt).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != 1 {
+			t.Errorf("notes committed in the new tenant: %d, want 1", n)
+		}
+	})
+
+	existing := f.tenant()
+	f.member(existing, u, "owner")
+	var earlier string
+	if err := d.WithUserTx(ctx, func(ctx context.Context, q db.Querier) error {
+		var err error
+		earlier, err = createTenant(ctx, q)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for name, tnt := range map[string]string{
+		"a tenant the user owns":                  existing,
+		"a tenant the user created in another tx": earlier,
+		"a tenant id that does not exist":         "00000000-0000-7000-8000-00000000abcd",
+	} {
+		t.Run("refuses "+name+" and clears the variables", func(t *testing.T) {
+			var n int
+			var queryErr error
+			err := d.WithUserTx(ctx, func(ctx context.Context, q db.Querier) error {
+				if _, err := db.EnterNewTenant(ctx, q, tnt); !errors.Is(err, db.ErrNotNewTenant) {
+					t.Errorf("EnterNewTenant = %v, want ErrNotNewTenant", err)
+				}
+				n, queryErr = countRows(ctx, q, `SELECT id FROM notes`)
+				return errRollback
+			})
+			if !errors.Is(err, errRollback) {
+				t.Fatalf("transaction: %v", err)
+			}
+			wantFailClosed(t, n, queryErr)
+		})
+	}
+
+	t.Run("refuses outside WithUserTx", func(t *testing.T) {
+		err := d.WithTenantTx(principalCtx(t, u, existing, authctx.PermScopeTenant), func(ctx context.Context, q db.Querier) error {
+			_, err := db.EnterNewTenant(ctx, q, existing)
+			return err
+		})
+		if !errors.Is(err, db.ErrNotNewTenant) {
+			t.Errorf("in WithTenantTx: %v, want ErrNotNewTenant", err)
+		}
+		err = d.WithAnonTx(t.Context(), func(ctx context.Context, q db.Querier) error {
+			_, err := db.EnterNewTenant(ctx, q, existing)
+			return err
+		})
+		if !errors.Is(err, db.ErrNotNewTenant) {
+			t.Errorf("in WithAnonTx: %v, want ErrNotNewTenant", err)
+		}
+	})
+}
