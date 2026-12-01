@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -22,7 +23,21 @@ import (
 )
 
 type TenantStore struct {
-	db *db.DB
+	db    *db.DB
+	hooks []TenantCreatedHook
+}
+
+// TenantCreatedHook is the app's hook on a new tenant (app.TenantCreatedHook): it runs
+// on tx, the transaction that created tenantID, already inside that tenant with the
+// tenant scope. An error rolls the creation back.
+type TenantCreatedHook interface {
+	OnTenantCreated(ctx context.Context, tx db.Querier, tenantID uuid.UUID) error
+}
+
+// SetTenantCreatedHooks sets the hooks TenantCreated runs, in order. main calls it once,
+// before serving.
+func (s *TenantStore) SetTenantCreatedHooks(hooks []TenantCreatedHook) {
+	s.hooks = hooks
 }
 
 var _ usecases.TenantStore = (*TenantStore)(nil)
@@ -38,21 +53,25 @@ func (s *TenantStore) AsUser(ctx context.Context, userID string, fn func(context
 		return err
 	}
 	err = s.db.WithUserTx(ctx, func(ctx context.Context, q db.Querier) error {
-		return fn(ctx, tenantRepo{repo{q: identitydb.New(q)}})
+		return fn(ctx, tenantRepo{repo: repo{q: identitydb.New(q)}, tx: q, hooks: s.hooks})
 	})
 	return db.MapError(err)
 }
 
 func (s *TenantStore) InTenant(ctx context.Context, p authctx.Principal, fn func(context.Context, usecases.TenantRepo) error) error {
 	err := s.db.WithTenantTx(inTenant(ctx, p), func(ctx context.Context, q db.Querier) error {
-		return fn(ctx, tenantRepo{repo{q: identitydb.New(q)}})
+		return fn(ctx, tenantRepo{repo: repo{q: identitydb.New(q)}, tx: q})
 	})
 	return db.MapError(err)
 }
 
-// tenantRepo shares repo's queries and adds those of tenant and member management.
+// tenantRepo shares repo's queries and adds those of tenant and member management. tx
+// is the transaction itself, which the app's hooks receive; hooks is set only by AsUser,
+// where a tenant is created.
 type tenantRepo struct {
 	repo
+	tx    db.Querier
+	hooks []TenantCreatedHook
 }
 
 func (r tenantRepo) CreateTenant(ctx context.Context, name, slug string, maxTenants int, ip netip.Prefix) (string, error) {
@@ -66,6 +85,26 @@ func (r tenantRepo) CreateTenant(ctx context.Context, name, slug string, maxTena
 		return "", fmt.Errorf("create tenant: %w", err)
 	}
 	return row.TenantID.String(), nil
+}
+
+func (r tenantRepo) TenantCreated(ctx context.Context, tenantID string) error {
+	if len(r.hooks) == 0 {
+		return nil
+	}
+	id, err := uuid.Parse(tenantID)
+	if err != nil {
+		return fmt.Errorf("tenant created: %w", err)
+	}
+	ctx, err = db.EnterNewTenant(ctx, r.tx, tenantID)
+	if err != nil {
+		return fmt.Errorf("tenant created: %w", err)
+	}
+	for _, h := range r.hooks {
+		if err := h.OnTenantCreated(ctx, r.tx, id); err != nil {
+			return fmt.Errorf("tenant created hook %T: %w", h, err)
+		}
+	}
+	return nil
 }
 
 func (r tenantRepo) RenameTenant(ctx context.Context, tenantID, name string) (string, usecases.Tenant, error) {
