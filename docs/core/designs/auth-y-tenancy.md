@@ -514,7 +514,7 @@ Decisión del paso 8a. El front (`web/`, detalle en `web/README.md`) no guarda e
 - Una tabla de acceso sin la política de escritura de `INSERT`, `UPDATE` o `DELETE` hace fallar el test.
 - Una tabla hija con una clave foránea simple hacia una tabla con `tenant_id` hace fallar el test.
 - Funciones: `search_path`, `EXECUTE` revocado a `PUBLIC`, propietario y sin parámetro `user_id`.
-- Foto de permisos: todos los de `app_runtime` (de tabla, de columna y de ejecución, también los heredados de `PUBLIC`) coinciden con `testdata/runtime_privileges.golden`. Cambiar ese fichero es una decisión de seguridad que se justifica en el PR.
+- Foto de permisos: todos los de `app_runtime` (de tabla, de columna y de ejecución, también los heredados de `PUBLIC`) coinciden con las fotos: `api/tests/db/testdata/runtime_privileges.golden` (migraciones de core) y `api/app/migrations/runtime_privileges.golden` (lo que añaden las de la app). Cambiar ese fichero es una decisión de seguridad que se justifica en el PR.
 
 **Aislamiento**
 - Para cada endpoint con tenant: un usuario de A recibe `403` con el tenant B y no ve ni modifica datos de B forzando IDs.

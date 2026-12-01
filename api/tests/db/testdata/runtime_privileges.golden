@@ -1,5 +1,7 @@
-# Every privilege app_runtime holds, granted to it or to PUBLIC
-# (TestSchema_RuntimePrivilegesSnapshot). One privilege per line; # starts a comment.
+# Every privilege app_runtime holds with the core's migrations alone, granted to it or
+# to PUBLIC (TestSchema, "runtime privileges snapshot"). What an app's migrations add goes
+# in api/app/migrations/runtime_privileges.golden. One privilege per line; # starts a
+# comment.
 #
 # Changing this file is a security decision: the PR says which privilege changes and
 # why the design needs it (AGENTS.md). Design, section 7.1.

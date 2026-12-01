@@ -59,11 +59,17 @@ su migración dice quién la usa y cómo. En la misma migración que crea la tab
    o una tabla hija, sigue los patrones de `docs/core/patterns.md`.
 2. `GRANT` a `app_runtime` solo de los privilegios que la aplicación necesita (por ejemplo,
    sin `DELETE` en tablas de solo inserción). `UPDATE` siempre por columnas
-   (`GRANT UPDATE (col, …)`), nunca de toda la tabla. Añade los permisos nuevos a
-   `api/tests/db/testdata/runtime_privileges.golden`, a mano, y
-   justifícalos en el PR: es una decisión de seguridad, y el test falla mostrando el diff
-   hasta que el fichero coincide. La foto cubre los permisos de core y de app: la
-   compara `TestSchema` sobre una base de datos con los dos conjuntos de migraciones.
+   (`GRANT UPDATE (col, …)`), nunca de toda la tabla. Añade los permisos nuevos a mano a
+   su foto y justifícalos en el PR: es una decisión de seguridad, y el test falla
+   mostrando el diff, fichero por fichero, hasta que coinciden. Hay dos fotos:
+   - `api/tests/db/testdata/runtime_privileges.golden` [P]: lo que dan las migraciones de
+     core; solo la cambia factory-template.
+   - `api/app/migrations/runtime_privileges.golden` [A]: lo que añaden las migraciones de
+     la app, sobre sus tablas o sobre las de core.
+
+   `TestSchema` compara la de core con una base de datos migrada solo con core, y la de
+   app con lo que añade la base con los dos conjuntos; su unión es, por tanto, todo lo
+   que tiene `app_runtime`. Una migración de app no revoca permisos de core.
 3. `GRANT` a `app_admin` si los comandos de administración la tocan.
 4. Si una función `SECURITY DEFINER` la usa, `GRANT` a `app_security` de lo justo.
 

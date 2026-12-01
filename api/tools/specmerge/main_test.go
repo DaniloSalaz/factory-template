@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -362,34 +363,171 @@ func TestDiscoverModules_Refuses(t *testing.T) {
 	}
 }
 
-// TestRun_Repository merges the real contracts with the real modules: the template's
-// empty app.yaml must reproduce core.yaml, twice the same bytes.
+// TestRun_Repository merges the real contracts with the real modules: twice the same
+// bytes, with every part of core.yaml in the result unchanged. Only an app.yaml without
+// paths (the template's) must reproduce core.yaml exactly; an app's own adds to it.
 func TestRun_Repository(t *testing.T) {
 	t.Parallel()
 
-	out := filepath.Join(t.TempDir(), "a.yaml")
-	again := filepath.Join(t.TempDir(), "b.yaml")
-	for _, o := range []string{out, again} {
-		if err := run("../../../api-spec/core.yaml", "../../../api-spec/app.yaml", "../..", o); err != nil {
+	merged := runTwice(t, "../../../api-spec/app.yaml", "../..")
+	core := readYAML(t, "../../../api-spec/core.yaml")
+	assertCoreUnchanged(t, merged, core)
+	if len(pairs(get(appNode(t, "../../../api-spec/app.yaml"), "paths"))) == 0 && !reflect.DeepEqual(decode(t, merged), core) {
+		t.Fatal("with an app.yaml without paths the merged contract must equal core.yaml")
+	}
+}
+
+// An app that declares a route, as one does with its first module, merges with the real
+// core.yaml and core modules without touching either.
+func TestRun_RepositoryWithAppRoute(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	configs, err := filepath.Glob("../../core/*/codegen.yaml")
+	if err != nil || len(configs) == 0 {
+		t.Fatalf("core codegen.yaml files: %v %v", configs, err)
+	}
+	for _, c := range configs {
+		raw, err := os.ReadFile(c)
+		if err != nil {
 			t.Fatal(err)
 		}
+		writeFile(t, filepath.Join(root, "core", filepath.Base(filepath.Dir(c)), "codegen.yaml"), string(raw))
 	}
-	a, err := os.ReadFile(out)
-	if err != nil {
-		t.Fatal(err)
+	writeFile(t, filepath.Join(root, "app/modules/notes/codegen.yaml"), codegen("notesapi", "gen/openapi/notes/notes.gen.go", "notes"))
+	appPath := filepath.Join(root, "app.yaml")
+	writeFile(t, appPath, `openapi: 3.1.0
+info: {title: App API, version: 0.1.0}
+tags:
+  - name: notes
+paths:
+  /notes:
+    get:
+      operationId: listNotes
+      tags: [notes]
+      responses:
+        "200":
+          description: ok
+          content: {application/json: {schema: {$ref: "#/components/schemas/Note"}}}
+        "500": {$ref: "core.yaml#/components/responses/InternalError"}
+components:
+  schemas:
+    Note:
+      type: object
+      additionalProperties: false
+      properties:
+        id: {type: string}
+`)
+
+	merged := runTwice(t, appPath, root)
+	assertCoreUnchanged(t, merged, readYAML(t, "../../../api-spec/core.yaml"))
+	doc := decode(t, merged)
+	if _, ok := doc["paths"].(map[string]any)["/notes"]; !ok {
+		t.Fatalf("the app's route is missing from the merged contract:\n%s", merged)
 	}
-	b, err := os.ReadFile(again)
-	if err != nil {
-		t.Fatal(err)
+}
+
+// runTwice runs specmerge twice with the real core.yaml and returns the merged file,
+// failing if the two runs differ.
+func runTwice(t *testing.T, appPath, root string) []byte {
+	t.Helper()
+	var outs [][]byte
+	for range 2 {
+		out := filepath.Join(t.TempDir(), "openapi.gen.yaml")
+		if err := run("../../../api-spec/core.yaml", appPath, root, out); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		outs = append(outs, b)
 	}
-	if !bytes.Equal(a, b) {
+	if !bytes.Equal(outs[0], outs[1]) {
 		t.Fatal("two runs wrote different files")
 	}
-	core, err := os.ReadFile("../../../api-spec/core.yaml")
+	return outs[0]
+}
+
+func readYAML(t *testing.T, path string) map[string]any {
+	t.Helper()
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(decode(t, a), decode(t, core)) {
-		t.Fatal("with the template's app.yaml the merged contract must equal core.yaml")
+	return decode(t, raw)
+}
+
+func appNode(t *testing.T, path string) *yaml.Node {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, root, err := parseDoc(source{name: filepath.Base(path), data: raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// assertCoreUnchanged checks that the merged contract keeps every root field the core
+// owns, and every path (with its operations and operationIds), tag and component of
+// core.yaml, each exactly as core.yaml has it.
+func assertCoreUnchanged(t *testing.T, merged []byte, core map[string]any) {
+	t.Helper()
+	doc := decode(t, merged)
+	for key, want := range core {
+		switch key {
+		case "paths", "tags", "components":
+			continue
+		}
+		if !reflect.DeepEqual(doc[key], want) {
+			t.Errorf("root %q = %v, want the core's %v", key, doc[key], want)
+		}
+	}
+
+	gotPaths, _ := doc["paths"].(map[string]any)
+	wantPaths, _ := core["paths"].(map[string]any)
+	if len(wantPaths) == 0 {
+		t.Fatal("core.yaml has no paths; the comparison would prove nothing")
+	}
+	var opIDs []string
+	for path, want := range wantPaths {
+		if !reflect.DeepEqual(gotPaths[path], want) {
+			t.Errorf("core path %s changed or is missing in the merged contract", path)
+		}
+		for _, op := range want.(map[string]any) { //nolint:forcetypeassert // a wrong shape fails the test anyway
+			if m, ok := op.(map[string]any); ok && m["operationId"] != nil {
+				opIDs = append(opIDs, m["operationId"].(string)) //nolint:forcetypeassert // a wrong shape fails the test anyway
+			}
+		}
+	}
+	if len(opIDs) == 0 {
+		t.Error("no operationId found in core.yaml; the comparison would prove nothing")
+	}
+	for _, id := range opIDs {
+		if n := strings.Count(string(merged), "operationId: "+id+"\n"); n != 1 {
+			t.Errorf("core operationId %s appears %d times in the merged contract, want once", id, n)
+		}
+	}
+
+	gotTags, _ := doc["tags"].([]any)
+	wantTags, _ := core["tags"].([]any)
+	for _, want := range wantTags {
+		if !slices.ContainsFunc(gotTags, func(got any) bool { return reflect.DeepEqual(got, want) }) {
+			t.Errorf("core tag %v changed or is missing in the merged contract", want)
+		}
+	}
+
+	gotComps, _ := doc["components"].(map[string]any)
+	wantComps, _ := core["components"].(map[string]any)
+	for section, entries := range wantComps {
+		gotSection, _ := gotComps[section].(map[string]any)
+		for name, want := range entries.(map[string]any) { //nolint:forcetypeassert // a wrong shape fails the test anyway
+			if !reflect.DeepEqual(gotSection[name], want) {
+				t.Errorf("core component %s/%s changed or is missing in the merged contract", section, name)
+			}
+		}
 	}
 }

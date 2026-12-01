@@ -67,7 +67,8 @@ factory-template/
 │   │   │       ├── adapters/                 http/ (entrada), postgres/, whatsapp/… (salida)
 │   │   │       └── queries/
 │   │   └── migrations/                       tabla goose_app_db_version (puede estar vacía)
-│   │       └── migrations.go                 embed + MigrationSet
+│   │       ├── migrations.go                 embed + MigrationSet
+│   │       └── runtime_privileges.golden     permisos de app_runtime que añaden las migraciones de app
 │   │
 │   ├── gen/                              [G] crece con cada módulo
 │   │   ├── README.md
@@ -82,7 +83,7 @@ factory-template/
 │   │   ├── db/                               RLS, SECURITY DEFINER, funciones, miembros
 │   │   │   ├── doc.go  rules.go  functions.go
 │   │   │   ├── privileges.go  *_test.go
-│   │   │   └── testdata/                     runtime_privileges.golden
+│   │   │   └── testdata/                     runtime_privileges.golden (solo los de core)
 │   │   ├── integration/<p>/                  un paquete por su API pública (health, migrations…)
 │   │   └── testkit/                          Postgres con Testcontainers
 │   │       ├── testkit.go
@@ -204,7 +205,7 @@ Todas fallan en `mise run ci` con un mensaje que dice qué regla es y cómo arre
 | `[contract-core-owned]` | que `app.yaml` redefina tags, `securitySchemes`, seguridad raíz o cabecera de tenant | `api/tools/specmerge` |
 | `[contract-module-key]` | una operación sin exactamente un tag de módulo | `api/tools/specmerge` |
 | `[core-migrations-alone]` | que una migración de core dependa de la app | `api/tests/integration/migrations` (`TestCoreMigrationsApplyAlone`) |
-| `[runtime-privileges]` | que los permisos de `app_runtime` difieran de la foto `.golden` | `api/tests/db/schema_test.go` |
+| `[runtime-privileges]` | que los permisos de `app_runtime` difieran de las fotos `.golden` (la de core y la de app, cada una con lo de sus migraciones) | `api/tests/db/schema_test.go` |
 | `[security-definer]` | una función `SECURITY DEFINER` que no sea de `app_security`, sin `search_path` fijo, ejecutable por otro que `app_runtime` o que reciba el usuario por parámetro | `api/tests/db/functions.go` |
 
 ## Decisiones de estructura

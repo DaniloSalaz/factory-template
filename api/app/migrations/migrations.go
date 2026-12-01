@@ -13,7 +13,7 @@ import (
 
 // The pattern is * and not *.sql because the template has no app migration and
 // "*.sql" does not compile without a match. goose reads only files with a numeric
-// prefix, so this file is ignored.
+// prefix, so this file and runtime_privileges.golden (read by api/tests/db) are ignored.
 //
 //go:embed *
 var files embed.FS

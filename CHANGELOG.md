@@ -9,6 +9,24 @@ versiones nuevas ([runbook](docs/core/runbooks/template-sync.md#antes-de-sincron
 
 ## Sin publicar
 
+### Cambiado
+- La foto de permisos de `app_runtime` se parte en dos: `api/tests/db/testdata/runtime_privileges.golden`
+  [P] solo con lo que dan las migraciones de core, y `api/app/migrations/runtime_privileges.golden`
+  [A], nueva, con lo que añaden las de la app. `TestSchema` compara cada una con su conjunto de
+  migraciones (la de core, con una base migrada solo con core) y dice en qué fichero va cada línea
+  que falta. Una app ya concede permisos a sus tablas sin editar una ruta de `.template-paths`.
+- `specmerge` (`TestRun_Repository`) ya no exige que el contrato unido sea igual a `core.yaml`:
+  exige que todas sus rutas, `operationId`, tags y componentes estén en él sin cambios. La
+  igualdad exacta solo se pide cuando `app.yaml` no tiene rutas, así que una app con su primer
+  endpoint pasa `mise run test`.
+
+### Cómo migrar
+- **Si añadiste permisos de tablas de la app a `api/tests/db/testdata/runtime_privileges.golden`:**
+  en el merge de este sync, quédate con la versión de la plantilla de ese fichero
+  (`git checkout --theirs api/tests/db/testdata/runtime_privileges.golden`) y lleva tus líneas a
+  `api/app/migrations/runtime_privileges.golden`. `mise run test:integration` (`TestSchema`) dice
+  qué línea falta o sobra en cada fichero.
+
 ## 0.1.0 - 2026-11-24
 
 Primera versión de la que nacen apps.
