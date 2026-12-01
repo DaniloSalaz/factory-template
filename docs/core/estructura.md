@@ -57,7 +57,7 @@ factory-template/
 │   │       └── migrations.go                 embed + MigrationSet
 │   │
 │   ├── app/                              [A] ── TU APP ──
-│   │   ├── app.go  app_test.go               app.Modules + app.Roles (catálogo de roles)
+│   │   ├── app.go  app_test.go               app.Modules + app.Roles (catálogo de roles) + app.TenantCreatedHook
 │   │   ├── modules/                          (ejemplo: aún no hay módulos de app)
 │   │   │   └── appointments/                 (ejemplo)
 │   │   │       ├── module.go                 ≈ appointment.module.ts: New(deps) + Register(mux)
@@ -66,9 +66,10 @@ factory-template/
 │   │   │       ├── usecases/                 ≈ services: una acción por fichero + ports.go
 │   │   │       ├── adapters/                 http/ (entrada), postgres/, whatsapp/… (salida)
 │   │   │       └── queries/
-│   │   └── migrations/                       tabla goose_app_db_version (puede estar vacía)
-│   │       ├── migrations.go                 embed + MigrationSet
-│   │       └── runtime_privileges.golden     permisos de app_runtime que añaden las migraciones de app
+│   │   ├── migrations/                       tabla goose_app_db_version (puede estar vacía)
+│   │   │   ├── migrations.go                 embed + MigrationSet
+│   │   │   └── runtime_privileges.golden     permisos de app_runtime que añaden las migraciones de app
+│   │   └── tests/                            tests de caja negra de los módulos (integration), contra module.go
 │   │
 │   ├── gen/                              [G] crece con cada módulo
 │   │   ├── README.md

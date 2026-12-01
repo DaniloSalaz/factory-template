@@ -32,6 +32,11 @@ linters:
     - usestdlibvars
     - wrapcheck
   settings:
+    # Only comments: string literals hold data in the app's language (Spanish seed rows,
+    # texts), which misspell reads as English typos ("Comision"). Comments stay English
+    # and checked. Per-word ignore-rules would grow with every app's data.
+    misspell:
+      mode: restricted
     # Architecture rules. Messages name the rule and the fix so that whoever reads the
     # lint output (person or agent) can correct the code without looking anything up.
     # Each rule has a failing fixture in tests/arch/testdata/lint.

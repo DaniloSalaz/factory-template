@@ -9,6 +9,20 @@ versiones nuevas ([runbook](docs/core/runbooks/template-sync.md#antes-de-sincron
 
 ## Sin publicar
 
+## 0.2.0 - 2026-12-01
+
+Fricciones que encontró la primera app al crear su primer módulo.
+
+### Añadido
+- Enganche «tenant creado»: `app.TenantCreatedHook` (`api/app/app.go`), opcional en cada
+  módulo de app. `POST /tenants` llama a `OnTenantCreated(ctx, tx, tenantID)` de cada módulo
+  que lo implementa, en la misma transacción que crea el tenant y ya dentro de él (RLS con
+  alcance tenant, por `db.EnterNewTenant`); si uno falla, no queda ni el tenant ni sus filas.
+- `api/app/tests/` [A]: tests de caja negra de los módulos de app contra su `module.go` y la BD
+  migrada con core + app (etiqueta `integration`, en `mise run test:integration`). AGENTS.md
+  dice dónde va cada tipo de test.
+- AGENTS.md, «Añadir un módulo de app»: paso explícito para añadir el módulo a `api/sqlc.yaml`.
+
 ### Cambiado
 - La foto de permisos de `app_runtime` se parte en dos: `api/tests/db/testdata/runtime_privileges.golden`
   [P] solo con lo que dan las migraciones de core, y `api/app/migrations/runtime_privileges.golden`
@@ -19,6 +33,9 @@ versiones nuevas ([runbook](docs/core/runbooks/template-sync.md#antes-de-sincron
   exige que todas sus rutas, `operationId`, tags y componentes estén en él sin cambios. La
   igualdad exacta solo se pide cuando `app.yaml` no tiene rutas, así que una app con su primer
   endpoint pasa `mise run test`.
+- misspell (`api/.golangci.yml`) revisa solo comentarios (`mode: restricted`): los literales
+  de cadena tienen datos en el idioma de la app («Comision», «Alimentacion») que misspell leía
+  como erratas en inglés.
 
 ### Cómo migrar
 - **Si añadiste permisos de tablas de la app a `api/tests/db/testdata/runtime_privileges.golden`:**
@@ -26,6 +43,15 @@ versiones nuevas ([runbook](docs/core/runbooks/template-sync.md#antes-de-sincron
   (`git checkout --theirs api/tests/db/testdata/runtime_privileges.golden`) y lleva tus líneas a
   `api/app/migrations/runtime_privileges.golden`. `mise run test:integration` (`TestSchema`) dice
   qué línea falta o sobra en cada fichero.
+- **Si la app sembraba datos de cada tenant** (en una migración, en el primer acceso o con un
+  script): muévelo a `OnTenantCreated` del módulo dueño de esas tablas; escribe con
+  `<m>db.New(tx)` y devuelve el error en vez de registrarlo, así un fallo deja sin crear el
+  tenant. Los tenants que ya existen no pasan por el enganche: siémbralos una vez con una
+  migración de datos.
+- **Si la app ignoraba palabras en español para misspell** (`ignore-rules`, `//nolint:misspell`):
+  ya no hace falta, misspell solo revisa comentarios; quita esas exclusiones.
+- **Tests de integración de la app** que pusiste en `api/tests/` (ruta de core): muévelos a
+  `api/app/tests/`.
 
 ## 0.1.0 - 2026-11-24
 

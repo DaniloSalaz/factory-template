@@ -40,7 +40,9 @@ type CreatedTenant struct {
 }
 
 // Create creates a tenant with user as its owner. It needs no permission and no MFA:
-// if the owner role requires MFA, acting in the tenant does, from the next request.
+// if the owner role requires MFA, acting in the tenant does, from the next request. The
+// app's hooks on a new tenant run in the same transaction; if one fails, there is no
+// tenant.
 func (t *Tenants) Create(ctx context.Context, user authctx.User, name, slug string) (CreatedTenant, error) {
 	if err := allow(ctx, t.limiter, "tenant:"+user.ID()); err != nil {
 		return CreatedTenant{}, err
@@ -55,8 +57,10 @@ func (t *Tenants) Create(ctx context.Context, user authctx.User, name, slug stri
 	var id string
 	err = t.store.AsUser(ctx, user.ID(), func(ctx context.Context, r TenantRepo) error {
 		var err error
-		id, err = r.CreateTenant(ctx, name, slug, t.maxPerUser, ipPrefix(ctx))
-		return err
+		if id, err = r.CreateTenant(ctx, name, slug, t.maxPerUser, ipPrefix(ctx)); err != nil {
+			return err
+		}
+		return r.TenantCreated(ctx, id)
 	})
 	if err != nil {
 		return CreatedTenant{}, fmt.Errorf("create tenant: %w", err)
